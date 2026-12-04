@@ -11,31 +11,41 @@
     import { preferencesStore } from '$lib/stores/preferences.svelte'
     import { sidebarPanels } from '$lib/stores/sidebarPanels.svelte'
     import { apiKey } from '$lib/stores/apiKey.svelte'
+    import { checkApiKey } from '$lib/utils/api'
 
     let { children } = $props()
     let inputKey = $state('')
     let checking = $state(false)
     let error = $state('')
+    // True while a key saved in this browser is being checked against the backend.
+    let verifyingSaved = $state(!!apiKey.current)
 
-    onMount(() => {
+    onMount(async () => {
+        if (apiKey.current) {
+            const result = await checkApiKey(apiKey.current)
+            if (result === 'invalid') {
+                apiKey.current = ''
+                error = 'Your saved API key is no longer valid. Please enter it again.'
+            }
+            verifyingSaved = false
+        }
         preferencesStore.load()
         sidebarPanels.load()
     })
 
-    async function submitKey() {
+    async function submitKey(event: SubmitEvent) {
+        event.preventDefault()
         error = ''
         checking = true
         try {
-            const res = await fetch(`${window.location.protocol}//${window.location.host}/api/wf/`, {
-                headers: { 'Authorization': `Bearer ${inputKey}` },
-            })
-            if (res.status === 401) {
+            const result = await checkApiKey(inputKey)
+            if (result === 'invalid') {
                 error = 'Invalid API key. Please try again.'
+            } else if (result === 'unreachable') {
+                error = 'Could not reach the server. Please try again.'
             } else {
                 apiKey.current = inputKey
             }
-        } catch {
-            error = 'Could not reach the server. Please try again.'
         } finally {
             checking = false
         }
@@ -45,7 +55,9 @@
 <ModeWatcher defaultMode="light" />
 <Toaster richColors position="top-right" />
 
-{#if !apiKey.current}
+{#if verifyingSaved}
+    <div class="key-gate"><p>Verifying…</p></div>
+{:else if !apiKey.current}
     <div class="key-gate">
         <h1><FaraflowLogo markSize={44} wordmarkWidth={150} /></h1>
         <p>Enter your API key to continue.</p>
