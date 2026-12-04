@@ -1,6 +1,7 @@
 # Originally from PySpur (https://github.com/PySpur-Dev/pyspur), licensed under Apache-2.0.
 # Modified by Alokin LLC, 2026; modifications licensed under FCL-1.0-ALv2.
 # SPDX-License-Identifier: Apache-2.0 AND FCL-1.0-ALv2
+import hmac
 import os
 import shutil
 import tempfile
@@ -85,7 +86,7 @@ async def api_key_middleware(request: Request, call_next):
     if not PYSPUR_API_KEY:
         return await call_next(request)
     auth = request.headers.get("Authorization", "")
-    if not auth.startswith("Bearer ") or auth[7:] != PYSPUR_API_KEY:
+    if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], PYSPUR_API_KEY):
         return JSONResponse({"detail": "Invalid or missing Authorization header"}, status_code=401)
     return await call_next(request)
 
@@ -95,6 +96,13 @@ async def api_key_middleware(request: Request, call_next):
 @app.get("/api/health", include_in_schema=False)
 async def health_check():
     return {"status": "ok"}
+
+
+# Registered before the /api mount, so the middleware above has already checked the key by the
+# time this runs: a 200 means the key is valid (or no key is configured on the server).
+@app.get("/api/auth/check", include_in_schema=False)
+async def auth_check():
+    return {"status": "ok", "auth_required": bool(PYSPUR_API_KEY)}
 
 
 # Mount the API routes under /api

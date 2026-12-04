@@ -60,6 +60,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
         headers['Authorization'] = `Bearer ${apiKey.current}`
     }
     const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
+    if (res.status === 401 && apiKey.current) {
+        // The saved key is no longer accepted; clearing it brings back the key prompt.
+        apiKey.current = ''
+    }
     if (!res.ok) {
         const detail = await res.text().catch(() => res.statusText)
         const err: any = new Error(`API error ${res.status}: ${detail}`)
@@ -69,6 +73,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     // 204 No Content
     if (res.status === 204) return undefined as unknown as T
     return res.json()
+}
+
+/**
+ * Ask the backend whether `key` is accepted. Returns 'invalid' only on a 401; when the server
+ * cannot be reached the answer is 'unreachable', so a flaky network never throws away a good key.
+ */
+export async function checkApiKey(key: string): Promise<'valid' | 'invalid' | 'unreachable'> {
+    try {
+        const res = await fetch(`${API_BASE_URL}/auth/check`, {
+            headers: { Authorization: `Bearer ${key}` },
+        })
+        if (res.status === 401) return 'invalid'
+        return res.ok ? 'valid' : 'unreachable'
+    } catch {
+        return 'unreachable'
+    }
 }
 
 const api = {
